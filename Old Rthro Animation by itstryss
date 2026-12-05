@@ -1,0 +1,763 @@
+
+--// OLD RTHRO ANIM - BY ITSTRYSS
+--// LocalScript | R15
+--// H = HIDE | /e show = OPEN | X = CLOSE & RESET
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--// SETTINGS
+local KEY = "byitstrysspermission='(3-2-2014)=unlocked!"
+local OWNER = "itstryss"
+
+local CLICK_SOUND = "rbxassetid://6895079853"
+local OPEN_SOUND = "rbxassetid://6895079853"
+local HIDE_SOUND = "rbxassetid://6895079853"
+local CLOSE_SOUND = "rbxassetid://6895079853"
+
+local animationIds = {
+    Idle1 = "rbxassetid://2510197257",
+    Idle2 = "rbxassetid://2510196951",
+    Walk = "rbxassetid://2510202577",
+    Run = "rbxassetid://2510198475",
+    Jump = "rbxassetid://2510197830",
+    Fall = "rbxassetid://2510195892",
+    Climb = "rbxassetid://2510192778",
+    Swim = "rbxassetid://2510199791",
+    SwimIdle = "rbxassetid://2510201162"
+}
+
+local animationPaths = {
+    Idle1 = {"idle", "Animation1"},
+    Idle2 = {"idle", "Animation2"},
+    Walk = {"walk", "WalkAnim"},
+    Run = {"run", "RunAnim"},
+    Jump = {"jump", "JumpAnim"},
+    Fall = {"fall", "FallAnim"},
+    Climb = {"climb", "ClimbAnim"},
+    Swim = {"swim", "Swim"},
+    SwimIdle = {"swim", "SwimIdle"}
+}
+
+local animationEnabled = {}
+local originalAnimationIds = {}
+
+for name in pairs(animationIds) do
+    animationEnabled[name] = false
+end
+
+--// STATE
+local unlocked = player:GetAttribute("OldRthroUnlocked") == true
+local currentTab = "Home"
+local activeTween
+local isOpen = false
+local isClosing = false
+
+--// HELPERS
+local function corner(object, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 9)
+    c.Parent = object
+    return c
+end
+
+local function playSound(soundId, volume)
+    local sound = Instance.new("Sound")
+    sound.SoundId = soundId
+    sound.Volume = volume or 0.45
+    sound.Parent = SoundService
+    sound:Play()
+    Debris:AddItem(sound, 3)
+end
+
+local function makeButton(parent, text, size, position)
+    local b = Instance.new("TextButton")
+    b.Size = size
+    b.Position = position
+    b.BackgroundColor3 = Color3.fromRGB(29, 46, 85)
+    b.TextColor3 = Color3.fromRGB(235, 242, 255)
+    b.Text = text
+    b.Font = Enum.Font.GothamSemibold
+    b.TextSize = 12
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.Parent = parent
+
+    corner(b, 8)
+
+    b.MouseEnter:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.15), {
+            BackgroundColor3 = Color3.fromRGB(47, 73, 132)
+        }):Play()
+    end)
+
+    b.MouseLeave:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.15), {
+            BackgroundColor3 = Color3.fromRGB(29, 46, 85)
+        }):Play()
+    end)
+
+    return b
+end
+
+local function makeLabel(parent, text, size, position, textSize, color)
+    local label = Instance.new("TextLabel")
+    label.Size = size
+    label.Position = position
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = color or Color3.fromRGB(230, 238, 255)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = textSize or 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = parent
+    return label
+end
+
+local function addClickSound(button)
+    button.MouseButton1Click:Connect(function()
+        playSound(CLICK_SOUND, 0.35)
+    end)
+end
+
+--// ANIMATIONS
+local function getAnimationObject(animate, path)
+    local target = animate
+
+    for _, childName in ipairs(path) do
+        if not target then return nil end
+        target = target:FindFirstChild(childName)
+    end
+
+    if target and target:IsA("Animation") then
+        return target
+    end
+
+    return nil
+end
+
+local function applyAllAnimationStates(character, refresh)
+    if not character then return end
+
+    local animate = character:FindFirstChild("Animate")
+    if not animate then return end
+
+    local saved = originalAnimationIds[character] or {}
+    originalAnimationIds[character] = saved
+
+    for name, path in pairs(animationPaths) do
+        local animation = getAnimationObject(animate, path)
+
+        if animation then
+            local originalId = animation:GetAttribute("OldRthroOriginalId")
+
+            if originalId == nil then
+                originalId = animation.AnimationId
+                animation:SetAttribute("OldRthroOriginalId", originalId)
+            end
+
+            saved[name] = originalId
+
+            animation.AnimationId = animationEnabled[name]
+                and animationIds[name]
+                or originalId
+        end
+    end
+
+    if refresh and animate:IsA("LocalScript") then
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                track:Stop(0.1)
+            end
+        end
+
+        animate.Disabled = true
+        task.wait(0.1)
+        animate.Disabled = false
+    end
+end
+
+local function restoreAllAnimations(character)
+    if not character then return end
+
+    for name in pairs(animationEnabled) do
+        animationEnabled[name] = false
+    end
+
+    applyAllAnimationStates(character, true)
+end
+
+player.CharacterAdded:Connect(function(character)
+    task.spawn(function()
+        character:WaitForChild("Humanoid", 10)
+        character:WaitForChild("Animate", 10)
+        task.wait(0.5)
+        applyAllAnimationStates(character, true)
+    end)
+end)
+
+if player.Character then
+    task.spawn(function()
+        player.Character:WaitForChild("Animate", 10)
+        applyAllAnimationStates(player.Character, true)
+    end)
+end
+
+--// BLUR
+local blur = Lighting:FindFirstChild("OldRthroBlur")
+
+if not blur then
+    blur = Instance.new("BlurEffect")
+    blur.Name = "OldRthroBlur"
+    blur.Size = 0
+    blur.Parent = Lighting
+end
+
+--// REMOVE OLD GUI
+local oldGui = playerGui:FindFirstChild("OldRthroPremium")
+if oldGui then oldGui:Destroy() end
+
+--// GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "OldRthroPremium"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Enabled = false
+gui.Parent = playerGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(310, 390)
+main.Position = UDim2.new(0.5, -155, 0.5, -195)
+main.BackgroundColor3 = Color3.fromRGB(10, 15, 31)
+main.BorderSizePixel = 0
+main.Parent = gui
+corner(main, 15)
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(65, 116, 255)
+mainStroke.Thickness = 1.3
+mainStroke.Transparency = 0.2
+mainStroke.Parent = main
+
+local scale = Instance.new("UIScale")
+scale.Scale = 0.82
+scale.Parent = main
+
+local gradient = Instance.new("UIGradient")
+gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 23, 49)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 34, 68))
+})
+gradient.Rotation = 35
+gradient.Parent = main
+
+--// HEADER
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, -20, 0, 43)
+header.Position = UDim2.fromOffset(10, 8)
+header.BackgroundTransparency = 1
+header.Parent = main
+
+local logo = makeButton(header, "S", UDim2.fromOffset(30, 30), UDim2.fromOffset(0, 5))
+logo.BackgroundColor3 = Color3.fromRGB(48, 88, 190)
+logo.TextSize = 16
+logo.Font = Enum.Font.GothamBlack
+
+local heading = makeLabel(header, "OLD RTHRO ANIM",
+    UDim2.fromOffset(170, 20), UDim2.fromOffset(39, 3), 13)
+heading.Font = Enum.Font.GothamBold
+
+makeLabel(header, "PREMIUM ANIMATION SYSTEM",
+    UDim2.fromOffset(180, 15), UDim2.fromOffset(40, 22), 8,
+    Color3.fromRGB(120, 158, 230))
+
+--// NEW HIDE BUTTON
+local hideButton = makeButton(
+    header, "H",
+    UDim2.fromOffset(27, 27),
+    UDim2.new(1, -59, 0, 5)
+)
+hideButton.TextSize = 13
+hideButton.BackgroundColor3 = Color3.fromRGB(48, 88, 150)
+
+local closeButton = makeButton(
+    header, "×",
+    UDim2.fromOffset(27, 27),
+    UDim2.new(1, -27, 0, 5)
+)
+closeButton.TextSize = 19
+closeButton.BackgroundColor3 = Color3.fromRGB(105, 38, 62)
+
+--// TABS
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -20, 0, 36)
+tabBar.Position = UDim2.fromOffset(10, 55)
+tabBar.BackgroundColor3 = Color3.fromRGB(13, 22, 44)
+tabBar.BorderSizePixel = 0
+tabBar.Parent = main
+corner(tabBar, 9)
+
+local homeTab = makeButton(tabBar, "⌂  HOME",
+    UDim2.new(0.5, -4, 1, -6), UDim2.fromOffset(3, 3))
+
+local animTab = makeButton(tabBar, "✦  ANIMATIONS",
+    UDim2.new(0.5, -4, 1, -6), UDim2.new(0.5, 1, 0, 3))
+
+--// PAGES
+local pages = Instance.new("Frame")
+pages.Size = UDim2.new(1, -20, 1, -105)
+pages.Position = UDim2.fromOffset(10, 98)
+pages.BackgroundTransparency = 1
+pages.Parent = main
+
+local function createScrollPage()
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.fromScale(1, 1)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 3
+    scroll.ScrollBarImageColor3 = Color3.fromRGB(73, 125, 255)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    scroll.Visible = false
+    scroll.Parent = pages
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingBottom = UDim.new(0, 12)
+    padding.PaddingRight = UDim.new(0, 5)
+    padding.Parent = scroll
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 9)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = scroll
+
+    return scroll
+end
+
+local homePage = createScrollPage()
+local animationPage = createScrollPage()
+
+--// HOME PROFILE
+local profileCard = Instance.new("Frame")
+profileCard.Size = UDim2.new(1, -5, 0, 112)
+profileCard.BackgroundColor3 = Color3.fromRGB(20, 34, 65)
+profileCard.BorderSizePixel = 0
+profileCard.Parent = homePage
+corner(profileCard, 11)
+
+local avatar = Instance.new("ImageLabel")
+avatar.Size = UDim2.fromOffset(66, 66)
+avatar.Position = UDim2.fromOffset(12, 22)
+avatar.BackgroundColor3 = Color3.fromRGB(40, 62, 112)
+avatar.BorderSizePixel = 0
+avatar.Parent = profileCard
+corner(avatar, 100)
+
+local avatarStroke = Instance.new("UIStroke")
+avatarStroke.Color = Color3.fromRGB(82, 135, 255)
+avatarStroke.Thickness = 2
+avatarStroke.Parent = avatar
+
+makeLabel(profileCard, "CURRENT USER",
+    UDim2.new(1, -95, 0, 15), UDim2.fromOffset(89, 16), 8,
+    Color3.fromRGB(103, 151, 255))
+
+local userNameLabel = makeLabel(profileCard, "@" .. player.Name,
+    UDim2.new(1, -95, 0, 22), UDim2.fromOffset(89, 33), 13)
+userNameLabel.Font = Enum.Font.GothamBold
+
+local displayNameLabel = makeLabel(profileCard, player.DisplayName,
+    UDim2.new(1, -95, 0, 18), UDim2.fromOffset(89, 55), 10,
+    Color3.fromRGB(144, 173, 229))
+
+task.spawn(function()
+    local success, image = pcall(function()
+        return Players:GetUserThumbnailAsync(player.UserId,
+            Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+    end)
+    if success then avatar.Image = image end
+end)
+
+--// OWNER CARD
+local ownerCard = Instance.new("Frame")
+ownerCard.Size = UDim2.new(1, -5, 0, 82)
+ownerCard.BackgroundColor3 = Color3.fromRGB(20, 34, 65)
+ownerCard.BorderSizePixel = 0
+ownerCard.Parent = homePage
+corner(ownerCard, 11)
+
+local ownerAvatar = Instance.new("ImageLabel")
+ownerAvatar.Size = UDim2.fromOffset(49, 49)
+ownerAvatar.Position = UDim2.fromOffset(12, 16)
+ownerAvatar.BackgroundColor3 = Color3.fromRGB(40, 62, 112)
+ownerAvatar.BorderSizePixel = 0
+ownerAvatar.Parent = ownerCard
+corner(ownerAvatar, 100)
+
+local ownerName = makeLabel(ownerCard, OWNER,
+    UDim2.new(1, -75, 0, 20), UDim2.fromOffset(73, 22), 12)
+ownerName.Font = Enum.Font.GothamBold
+
+makeLabel(ownerCard, "SCRIPT OWNER",
+    UDim2.new(1, -75, 0, 15), UDim2.fromOffset(73, 42), 8,
+    Color3.fromRGB(103, 151, 255))
+
+task.spawn(function()
+    local success, userId = pcall(function()
+        return Players:GetUserIdFromNameAsync(OWNER)
+    end)
+    if success then
+        local ok, image = pcall(function()
+            return Players:GetUserThumbnailAsync(userId,
+                Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+        end)
+        if ok then ownerAvatar.Image = image end
+    end
+end)
+
+--// STATUS
+local infoCard = Instance.new("Frame")
+infoCard.Size = UDim2.new(1, -5, 0, 65)
+infoCard.BackgroundColor3 = Color3.fromRGB(20, 34, 65)
+infoCard.BorderSizePixel = 0
+infoCard.Parent = homePage
+corner(infoCard, 11)
+
+makeLabel(infoCard, "SYSTEM STATUS",
+    UDim2.new(1, -20, 0, 18), UDim2.fromOffset(12, 9), 9,
+    Color3.fromRGB(115, 158, 255))
+
+local statusLabel = makeLabel(infoCard,
+    "●  LOCKED - VERIFY YOUR KEY",
+    UDim2.new(1, -20, 0, 20), UDim2.fromOffset(12, 30), 10,
+    Color3.fromRGB(255, 190, 105))
+
+--// KEY PANEL
+local keyPanel = Instance.new("Frame")
+keyPanel.Size = UDim2.new(1, -5, 0, 145)
+keyPanel.BackgroundColor3 = Color3.fromRGB(20, 34, 65)
+keyPanel.BorderSizePixel = 0
+keyPanel.Parent = homePage
+corner(keyPanel, 11)
+
+local keyTitle = makeLabel(keyPanel, "ACCESS VERIFICATION",
+    UDim2.new(1, -20, 0, 20), UDim2.fromOffset(12, 10), 11)
+keyTitle.Font = Enum.Font.GothamBold
+
+makeLabel(keyPanel, "Enter your permission key to unlock animations.",
+    UDim2.new(1, -20, 0, 18), UDim2.fromOffset(12, 32), 9,
+    Color3.fromRGB(145, 169, 213))
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(1, -24, 0, 31)
+keyBox.Position = UDim2.fromOffset(12, 57)
+keyBox.BackgroundColor3 = Color3.fromRGB(11, 19, 38)
+keyBox.TextColor3 = Color3.fromRGB(235, 242, 255)
+keyBox.PlaceholderText = "Enter permission key..."
+keyBox.PlaceholderColor3 = Color3.fromRGB(105, 125, 165)
+keyBox.Text = ""
+keyBox.TextSize = 10
+keyBox.Font = Enum.Font.Gotham
+keyBox.ClearTextOnFocus = false
+keyBox.BorderSizePixel = 0
+keyBox.Parent = keyPanel
+corner(keyBox, 7)
+
+keyBox.Focused:Connect(function()
+    playSound(CLICK_SOUND, 0.25)
+end)
+
+local copyButton = makeButton(keyPanel, "COPY KEY",
+    UDim2.new(0.5, -17, 0, 29), UDim2.fromOffset(12, 101))
+
+local verifyButton = makeButton(keyPanel, "VERIFY KEY",
+    UDim2.new(0.5, -17, 0, 29), UDim2.new(0.5, 5, 0, 101))
+
+verifyButton.BackgroundColor3 = Color3.fromRGB(45, 91, 190)
+addClickSound(copyButton)
+addClickSound(verifyButton)
+
+copyButton.MouseButton1Click:Connect(function()
+    if setclipboard then
+        pcall(setclipboard, KEY)
+        statusLabel.Text = "●  KEY COPIED"
+        statusLabel.TextColor3 = Color3.fromRGB(112, 220, 160)
+    else
+        keyBox.Text = KEY
+        statusLabel.Text = "●  KEY SHOWN IN INPUT"
+        statusLabel.TextColor3 = Color3.fromRGB(255, 190, 105)
+    end
+end)
+
+local function updateKeyUI()
+    statusLabel.Text = "●  ACCESS GRANTED"
+    statusLabel.TextColor3 = Color3.fromRGB(112, 220, 160)
+    verifyButton.Text = "UNLOCKED"
+    verifyButton.BackgroundColor3 = Color3.fromRGB(35, 91, 85)
+    keyPanel.Visible = false
+end
+
+if unlocked then
+    updateKeyUI()
+end
+
+--// ANIMATION PAGE
+local animationTitle = makeLabel(animationPage, "ANIMATION CONTROLS",
+    UDim2.new(1, -5, 0, 22), UDim2.fromOffset(0, 0), 12)
+animationTitle.Font = Enum.Font.GothamBold
+animationTitle.LayoutOrder = 1
+
+local animationDescription = makeLabel(animationPage,
+    "Toggle each animation individually.",
+    UDim2.new(1, -5, 0, 18), UDim2.fromOffset(0, 0), 9,
+    Color3.fromRGB(145, 169, 213))
+animationDescription.LayoutOrder = 2
+
+local animationButtons = {}
+
+local animationOrder = {
+    "Idle1", "Idle2", "Walk", "Run", "Jump",
+    "Fall", "Climb", "Swim", "SwimIdle"
+}
+
+for index, name in ipairs(animationOrder) do
+    local button = makeButton(animationPage, name .. "     OFF",
+        UDim2.new(1, -5, 0, 36), UDim2.new())
+
+    button.LayoutOrder = index + 2
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    button.TextSize = 11
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 12)
+    padding.Parent = button
+
+    local indicator = Instance.new("Frame")
+    indicator.Size = UDim2.fromOffset(8, 8)
+    indicator.Position = UDim2.new(1, -21, 0.5, -4)
+    indicator.BackgroundColor3 = Color3.fromRGB(100, 112, 135)
+    indicator.BorderSizePixel = 0
+    indicator.Parent = button
+    corner(indicator, 100)
+
+    animationButtons[name] = {
+        button = button,
+        indicator = indicator
+    }
+
+    addClickSound(button)
+
+    button.MouseButton1Click:Connect(function()
+        if not unlocked then
+            statusLabel.Text = "●  VERIFY YOUR KEY FIRST"
+            statusLabel.TextColor3 = Color3.fromRGB(255, 190, 105)
+            showTab("Home")
+            return
+        end
+
+        animationEnabled[name] = not animationEnabled[name]
+        local enabled = animationEnabled[name]
+
+        button.Text = name .. (enabled and "     ON" or "     OFF")
+
+        TweenService:Create(button, TweenInfo.new(0.18), {
+            BackgroundColor3 = enabled
+                and Color3.fromRGB(35, 91, 85)
+                or Color3.fromRGB(29, 46, 85)
+        }):Play()
+
+        indicator.BackgroundColor3 = enabled
+            and Color3.fromRGB(100, 255, 180)
+            or Color3.fromRGB(100, 112, 135)
+
+        if player.Character then
+            applyAllAnimationStates(player.Character, true)
+        end
+    end)
+end
+
+--// VERIFY
+verifyButton.MouseButton1Click:Connect(function()
+    if keyBox.Text == KEY then
+        unlocked = true
+        player:SetAttribute("OldRthroUnlocked", true)
+        updateKeyUI()
+    else
+        statusLabel.Text = "●  INVALID KEY"
+        statusLabel.TextColor3 = Color3.fromRGB(255, 105, 125)
+    end
+end)
+
+--// TABS
+function showTab(tab)
+    currentTab = tab
+
+    homePage.Visible = tab == "Home"
+    animationPage.Visible = tab == "Animations"
+
+    homeTab.BackgroundColor3 = tab == "Home"
+        and Color3.fromRGB(48, 88, 190)
+        or Color3.fromRGB(29, 46, 85)
+
+    animTab.BackgroundColor3 = tab == "Animations"
+        and Color3.fromRGB(48, 88, 190)
+        or Color3.fromRGB(29, 46, 85)
+end
+
+homeTab.MouseButton1Click:Connect(function()
+    showTab("Home")
+end)
+
+animTab.MouseButton1Click:Connect(function()
+    showTab("Animations")
+end)
+
+addClickSound(homeTab)
+addClickSound(animTab)
+showTab("Home")
+
+--// OPEN / HIDE / CLOSE
+local function stopActiveTween()
+    if activeTween then
+        activeTween:Cancel()
+        activeTween = nil
+    end
+end
+
+local function openUI()
+    if isClosing or isOpen then return end
+
+    stopActiveTween()
+
+    isOpen = true
+    gui.Enabled = true
+    main.Visible = true
+    scale.Scale = 0.82
+
+    playSound(OPEN_SOUND, 0.5)
+
+    TweenService:Create(blur, TweenInfo.new(0.25), {
+        Size = 18
+    }):Play()
+
+    activeTween = TweenService:Create(
+        scale,
+        TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Scale = 1}
+    )
+
+    local thisTween = activeTween
+    thisTween:Play()
+
+    thisTween.Completed:Connect(function()
+        if activeTween == thisTween then
+            activeTween = nil
+        end
+    end)
+end
+
+--// H = HIDE ONLY
+local function hideUI()
+    if not isOpen or isClosing then return end
+
+    stopActiveTween()
+    isOpen = false
+
+    playSound(HIDE_SOUND, 0.5)
+
+    activeTween = TweenService:Create(
+        scale,
+        TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+        {Scale = 0.82}
+    )
+
+    local thisTween = activeTween
+
+    TweenService:Create(blur, TweenInfo.new(0.18), {
+        Size = 0
+    }):Play()
+
+    thisTween:Play()
+
+    thisTween.Completed:Connect(function()
+        if activeTween == thisTween and gui.Parent then
+            gui.Enabled = false
+            activeTween = nil
+        end
+    end)
+end
+
+--// X = CLOSE AND RESET
+local function closeUI()
+    if isClosing then return end
+
+    isClosing = true
+    isOpen = false
+
+    stopActiveTween()
+    playSound(CLOSE_SOUND, 0.5)
+
+    for name in pairs(animationEnabled) do
+        animationEnabled[name] = false
+
+        local data = animationButtons[name]
+        data.button.Text = name .. "     OFF"
+        data.button.BackgroundColor3 = Color3.fromRGB(29, 46, 85)
+        data.indicator.BackgroundColor3 = Color3.fromRGB(100, 112, 135)
+    end
+
+    unlocked = false
+    player:SetAttribute("OldRthroUnlocked", false)
+
+    keyBox.Text = ""
+    keyPanel.Visible = true
+
+    verifyButton.Text = "VERIFY KEY"
+    verifyButton.BackgroundColor3 = Color3.fromRGB(45, 91, 190)
+
+    statusLabel.Text = "●  LOCKED - VERIFY YOUR KEY"
+    statusLabel.TextColor3 = Color3.fromRGB(255, 190, 105)
+
+    gui.Enabled = false
+    scale.Scale = 0.82
+    blur.Size = 0
+
+    if player.Character then
+        task.spawn(function()
+            restoreAllAnimations(player.Character)
+        end)
+    end
+
+    isClosing = false
+end
+
+--// BUTTONS
+hideButton.MouseButton1Click:Connect(hideUI)
+closeButton.MouseButton1Click:Connect(closeUI)
+
+logo.MouseButton1Click:Connect(function()
+    -- Logo is decorative; H is the hide control.
+    playSound(CLICK_SOUND, 0.35)
+end)
+
+--// /e show
+player.Chatted:Connect(function(message)
+    if message:lower():match("^/e%s+show%s*$") then
+        openUI()
+    end
+end)
+
+--// START HIDDEN
+gui.Enabled = false
+blur.Size = 0
